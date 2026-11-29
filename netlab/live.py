@@ -5,6 +5,7 @@ import subprocess
 from contextlib import ExitStack
 from pathlib import Path
 
+from .live_link import add_live_link
 from .management import add_live_switch
 
 
@@ -42,10 +43,6 @@ def open_listener(stack, path, mode):
     return server
 
 
-def send_json(connection, value):
-    connection.sendall(json.dumps(value).encode("utf-8"))
-
-
 def read_admin_request(connection):
     with connection.makefile("rb") as stream:
         line = stream.readline(513)
@@ -54,14 +51,38 @@ def read_admin_request(connection):
         raise ValueError("Geçersiz veya çok uzun yönetim isteği.")
 
     request = json.loads(line)
-    if not isinstance(request, dict) or request.get("action") != "switch.add":
-        raise ValueError("Bilinmeyen yönetim işlemi.")
+    if not isinstance(request, dict):
+        raise ValueError("Yönetim isteği bir JSON nesnesi olmalı.")
 
-    name = request.get("name")
-    if not isinstance(name, str):
-        raise ValueError("Switch adı metin olmalı.")
+    return request
 
-    return name
+
+def apply_admin_request(network, topology, topology_path, request):
+    action = request.get("action")
+
+    if action == "switch.add":
+        name = request.get("name")
+        if not isinstance(name, str):
+            raise ValueError("Switch adı metin olmalı.")
+
+        updated = add_live_switch(network, topology, topology_path, name)
+        return updated, f"{name} eklendi."
+
+    if action == "link.add":
+        left = request.get("left")
+        right = request.get("right")
+        if not isinstance(left, str) or not isinstance(right, str):
+            raise ValueError("İki switch adı da metin olmalı.")
+
+        updated = add_live_link(network, topology, topology_path, left, right)
+        link = updated["links"][-1]
+        message = (
+            f"{left}-eth{link['left_port']} <-> "
+            f"{right}-eth{link['right_port']} eklendi."
+        )
+        return updated, message
+
+    raise ValueError("Bilinmeyen yönetim işlemi.")
 
 
 def serve_topology(network, topology, topology_path, stop_requested):
@@ -86,18 +107,20 @@ def serve_topology(network, topology, topology_path, stop_requested):
                         if key.data == "show":
                             reply = snapshot_topology(network)
                         else:
-                            name = read_admin_request(connection)
-                            topology = add_live_switch(
-                                network, topology, topology_path, name
+                            request = read_admin_request(connection)
+                            topology, message = apply_admin_request(
+                                network, topology, topology_path, request
                             )
-                            reply = {"ok": True, "message": f"{name} eklendi."}
+                            reply = {"ok": True, "message": message}
+                    except subprocess.CalledProcessError as error:
+                        detail = (error.stderr or "").strip()
+                        reply = {"ok": False, "error": detail or str(error)}
                     except (ValueError, OSError, subprocess.SubprocessError) as error:
                         reply = {"ok": False, "error": str(error)}
 
                     try:
-                        send_json(connection, reply)
+                        connection.sendall(json.dumps(reply).encode("utf-8"))
                     except OSError:
-                        # İstemci ayrılmış olsa da servis çalışmaya devam eder.
                         continue
 
 
@@ -109,11 +132,10 @@ def fetch_live_topology():
             return json.load(response)
 
 
-def request_switch_add(name):
+def request_admin(request):
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
-        client.settimeout(15)
+        client.settimeout(30)
         client.connect(str(ADMIN_SOCKET))
-        request = {"action": "switch.add", "name": name}
         client.sendall(json.dumps(request).encode("utf-8") + b"\n")
 
         with client.makefile("r", encoding="utf-8") as response:

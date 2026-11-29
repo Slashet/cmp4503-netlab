@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from .display import show_topology
-from .live import fetch_live_topology, request_switch_add
+from .live import fetch_live_topology, request_admin
 from .validation import validate_topology
 
 
@@ -25,16 +25,18 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
 
     show = commands.add_parser("show", help="Topoloji haritasını gösterir.")
-    show.add_argument(
-        "--file",
-        type=Path,
-        help="Dosyadan oku. Verilmezse çalışan Linux servisine bağlan.",
-    )
+    show.add_argument("--file", type=Path, help="Topolojiyi JSON dosyasından oku.")
 
     switch = commands.add_parser("switch", help="Switch yönetimi.")
     switch_commands = switch.add_subparsers(dest="switch_command", required=True)
-    add = switch_commands.add_parser("add", help="Çalışan ağa switch ekler.")
-    add.add_argument("name", help="Yeni switch'in adı.")
+    add_switch = switch_commands.add_parser("add", help="Çalışan ağa switch ekler.")
+    add_switch.add_argument("name")
+
+    link = commands.add_parser("link", help="Bağlantı yönetimi.")
+    link_commands = link.add_subparsers(dest="link_command", required=True)
+    add_link = link_commands.add_parser("add", help="İki switch arasında link kurar.")
+    add_link.add_argument("left", help="Birinci switch.")
+    add_link.add_argument("right", help="İkinci switch.")
 
     run = commands.add_parser("run", help="Mininet terminalini açar.")
     serve = commands.add_parser("serve", help="Mininet ağını arka planda çalıştırır.")
@@ -44,18 +46,23 @@ def main():
 
     args = parser.parse_args()
 
-    if args.command == "switch":
+    if args.command in ("switch", "link"):
         if sys.platform != "linux":
-            parser.exit(1, "Canlı switch yönetimi için Ubuntu'da çalıştır.\n")
+            parser.exit(1, "Canlı ağ yönetimi için Ubuntu'da çalıştır.\n")
+
+        if args.command == "switch":
+            request = {"action": "switch.add", "name": args.name}
+        else:
+            request = {"action": "link.add", "left": args.left, "right": args.right}
 
         try:
-            print(request_switch_add(args.name))
+            print(request_admin(request))
         except PermissionError:
-            parser.exit(1, "Switch eklemek için sudo kullan.\n")
+            parser.exit(1, "Bu yönetim işlemi için sudo kullan.\n")
         except (FileNotFoundError, ConnectionRefusedError):
             parser.exit(1, "Yönetim kanalına ulaşılamadı. Lab servisini kontrol et.\n")
         except (OSError, ValueError) as error:
-            parser.exit(1, f"Switch ekleme sonucu: {error}\n")
+            parser.exit(1, f"Yönetim işlemi: {error}\n")
         return
 
     if args.command == "show" and args.file is None:
@@ -77,11 +84,7 @@ def main():
     except UnicodeDecodeError:
         parser.exit(1, "Dosya okunamadı: UTF-8 kodlaması bekleniyor.\n")
     except json.JSONDecodeError as error:
-        parser.exit(
-            1,
-            f"Geçersiz JSON: {error.lineno}. satır, "
-            f"{error.colno}. sütun: {error.msg}\n",
-        )
+        parser.exit(1, f"Geçersiz JSON: satır {error.lineno}, sütun {error.colno}.\n")
     except ValueError as error:
         parser.exit(1, f"Topoloji hatası: {error}\n")
 
@@ -91,18 +94,13 @@ def main():
 
     if sys.platform != "linux":
         parser.exit(1, "Mininet ağını başlatmak için Ubuntu'da çalıştır.\n")
-
     if os.geteuid() != 0:
         parser.exit(1, "Mininet ağını başlatmak için sudo kullan.\n")
 
     from .runtime import run_lab
 
     try:
-        run_lab(
-            topology,
-            topology_path=args.file,
-            background=(args.command == "serve"),
-        )
+        run_lab(topology, topology_path=args.file, background=(args.command == "serve"))
     except ModuleNotFoundError as error:
         if error.name == "mininet":
             parser.exit(1, "Bu Python ortamında Mininet kurulu değil.\n")
