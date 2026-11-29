@@ -1,0 +1,77 @@
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+from .display import show_topology
+from .validation import validate_topology
+
+
+def load_topology(path):
+    with path.open(encoding="utf-8-sig") as file:
+        topology = json.load(file)
+
+    validate_topology(topology)
+    return topology
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        prog="netlab",
+        description="Mininet laboratuvarını yönetir.",
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    show = commands.add_parser("show", help="Topoloji haritasını gösterir.")
+    run = commands.add_parser("run", help="Linux'ta Mininet ağını başlatır.")
+
+    for command in (show, run):
+        command.add_argument(
+            "--file",
+            type=Path,
+            required=True,
+            help="Topolojinin JSON dosyası.",
+        )
+
+    args = parser.parse_args()
+
+    try:
+        topology = load_topology(args.file)
+    except OSError as error:
+        parser.exit(1, f"Dosya okunamadı: {error}\n")
+    except UnicodeDecodeError:
+        parser.exit(1, "Dosya okunamadı: UTF-8 kodlaması bekleniyor.\n")
+    except json.JSONDecodeError as error:
+        parser.exit(
+            1,
+            f"Geçersiz JSON: {error.lineno}. satır, "
+            f"{error.colno}. sütun: {error.msg}\n",
+        )
+    except ValueError as error:
+        parser.exit(1, f"Topoloji hatası: {error}\n")
+
+    if args.command == "show":
+        show_topology(topology)
+        return
+
+    if sys.platform != "linux":
+        parser.exit(1, "Mininet ağını başlatmak için Ubuntu'da çalıştır.\n")
+
+    if os.geteuid() != 0:
+        parser.exit(1, "Mininet ağını başlatmak için komutu sudo ile çalıştır.\n")
+
+    from .runtime import run_lab
+
+    try:
+        run_lab(topology)
+    except ModuleNotFoundError as error:
+        if error.name == "mininet":
+            parser.exit(1, "Bu Python ortamında Mininet kurulu değil.\n")
+        raise
+    except ValueError as error:
+        parser.exit(1, f"Topoloji hatası: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

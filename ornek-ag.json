@@ -1,0 +1,44 @@
+{
+    "switches": [
+        "s1",
+        "s2"
+    ],
+    "hosts": [
+        "h1",
+        "h2",
+        "h3",
+        "h4"
+    ],
+    "links": [
+        {
+            "left": "h1",
+            "left_port": 0,
+            "right": "s1",
+            "right_port": 1
+        },
+        {
+            "left": "h2",
+            "left_port": 0,
+            "right": "s1",
+            "right_port": 2
+        },
+        {
+            "left": "h3",
+            "left_port": 0,
+            "right": "s2",
+            "right_port": 1
+        },
+        {
+            "left": "h4",
+            "left_port": 0,
+            "right": "s2",
+            "right_port": 2
+        },
+        {
+            "left": "s1",
+            "left_port": 3,
+            "right": "s2",
+            "right_port": 3
+        }
+    ]
+}
