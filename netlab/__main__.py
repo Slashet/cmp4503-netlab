@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 from .display import show_topology
+from .live import fetch_live_topology
 from .validation import validate_topology
 
 
@@ -24,10 +25,16 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
 
     show = commands.add_parser("show", help="Topoloji haritasını gösterir.")
+    show.add_argument(
+        "--file",
+        type=Path,
+        help="Dosyadan oku. Verilmezse çalışan Linux servisine bağlan.",
+    )
+
     run = commands.add_parser("run", help="Mininet terminalini açar.")
     serve = commands.add_parser("serve", help="Mininet ağını arka planda çalıştırır.")
 
-    for command in (show, run, serve):
+    for command in (run, serve):
         command.add_argument(
             "--file",
             type=Path,
@@ -36,6 +43,20 @@ def main():
         )
 
     args = parser.parse_args()
+
+    if args.command == "show" and args.file is None:
+        if sys.platform != "linux":
+            parser.exit(1, "Canlı sorgu için Ubuntu'yu, dosyadan okumak için --file seçeneğini kullan.\n")
+
+        try:
+            topology = fetch_live_topology()
+        except (FileNotFoundError, ConnectionRefusedError):
+            parser.exit(1, "Lab servisine ulaşılamadı. systemctl status mininet-lab ile kontrol et.\n")
+        except (OSError, ValueError) as error:
+            parser.exit(1, f"Canlı topoloji okunamadı: {error}\n")
+
+        show_topology(topology)
+        return
 
     try:
         topology = load_topology(args.file)

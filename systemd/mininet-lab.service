@@ -6,5 +6,7 @@ After=openvswitch-switch.service
 [Service]
 Type=exec
 WorkingDirectory=/opt/cmp4503-netlab
+RuntimeDirectory=cmp4503-netlab
+RuntimeDirectoryMode=0755
 ExecStart=/usr/bin/python3 -B -m netlab serve --file /var/lib/cmp4503-netlab/topology.json
 KillMode=mixed

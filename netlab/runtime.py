@@ -2,6 +2,8 @@ import re
 import signal
 from threading import Event
 
+from .live import serve_topology
+
 
 def run_lab(topology, *, background=False):
     from mininet.cli import CLI
@@ -50,8 +52,7 @@ def run_lab(topology, *, background=False):
         network.start()
 
         if background:
-            print("Mininet ağı hazır.", flush=True)
-            stop_requested.wait()
+            serve_topology(network, stop_requested)
         else:
             CLI(network)
     finally:
