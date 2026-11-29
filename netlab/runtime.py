@@ -1,6 +1,9 @@
 import re
+import signal
+from threading import Event
 
-def run_lab(topology):
+
+def run_lab(topology, *, background=False):
     from mininet.cli import CLI
     from mininet.net import Mininet
     from mininet.node import OVSBridge
@@ -33,9 +36,25 @@ def run_lab(topology):
         build=False,
     )
 
+    stop_requested = Event()
+
+    def request_stop(signum, frame):
+        stop_requested.set()
+
+    if background:
+        signal.signal(signal.SIGTERM, request_stop)
+        signal.signal(signal.SIGINT, request_stop)
+
     try:
         network.build()
         network.start()
-        CLI(network)
+
+        if background:
+            print("Mininet ağı hazır.", flush=True)
+            stop_requested.wait()
+        else:
+            CLI(network)
     finally:
         network.stop()
+        if background:
+            print("Mininet ağı kapatıldı.", flush=True)

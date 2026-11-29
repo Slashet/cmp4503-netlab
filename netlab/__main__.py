@@ -24,9 +24,10 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
 
     show = commands.add_parser("show", help="Topoloji haritasını gösterir.")
-    run = commands.add_parser("run", help="Linux'ta Mininet ağını başlatır.")
+    run = commands.add_parser("run", help="Mininet terminalini açar.")
+    serve = commands.add_parser("serve", help="Mininet ağını arka planda çalıştırır.")
 
-    for command in (show, run):
+    for command in (show, run, serve):
         command.add_argument(
             "--file",
             type=Path,
@@ -64,7 +65,7 @@ def main():
     from .runtime import run_lab
 
     try:
-        run_lab(topology)
+        run_lab(topology, background=(args.command == "serve"))
     except ModuleNotFoundError as error:
         if error.name == "mininet":
             parser.exit(1, "Bu Python ortamında Mininet kurulu değil.\n")
