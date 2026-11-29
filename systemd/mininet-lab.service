@@ -1,0 +1,10 @@
+[Unit]
+Description=CMP4503 Mininet Network Lab
+Requires=openvswitch-switch.service
+After=openvswitch-switch.service
+
+[Service]
+Type=exec
+WorkingDirectory=/opt/cmp4503-netlab
+ExecStart=/usr/bin/python3 -B -m netlab serve --file /var/lib/cmp4503-netlab/topology.json
+KillMode=mixed
