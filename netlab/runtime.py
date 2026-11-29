@@ -5,7 +5,7 @@ from threading import Event
 from .live import serve_topology
 
 
-def run_lab(topology, *, background=False):
+def run_lab(topology, *, topology_path, background=False):
     from mininet.cli import CLI
     from mininet.net import Mininet
     from mininet.node import OVSBridge
@@ -52,7 +52,7 @@ def run_lab(topology, *, background=False):
         network.start()
 
         if background:
-            serve_topology(network, stop_requested)
+            serve_topology(network, topology, topology_path, stop_requested)
         else:
             CLI(network)
     finally:
