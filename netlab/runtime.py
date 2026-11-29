@@ -3,6 +3,7 @@ import signal
 from threading import Event
 
 from .live import serve_topology
+from .live_host import checked_host_ips
 
 
 def run_lab(topology, *, topology_path, background=False):
@@ -20,8 +21,12 @@ def run_lab(topology, *, topology_path, background=False):
     for number, switch in enumerate(topology["switches"], start=1):
         plan.addSwitch(switch, dpid=f"{number:016x}")
 
+    addresses = checked_host_ips(topology)
     for host in topology["hosts"]:
-        plan.addHost(host)
+        if host in addresses:
+            plan.addHost(host, ip=addresses[host])
+        else:
+            plan.addHost(host)
 
     for link in topology.get("links", []):
         plan.addLink(

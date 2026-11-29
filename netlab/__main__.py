@@ -32,6 +32,12 @@ def main():
     add_switch = switch_commands.add_parser("add", help="Çalışan ağa switch ekler.")
     add_switch.add_argument("name")
 
+    host = commands.add_parser("host", help="Host yönetimi.")
+    host_commands = host.add_subparsers(dest="host_command", required=True)
+    add_host = host_commands.add_parser("add", help="Yeni host oluşturup switch'e bağlar.")
+    add_host.add_argument("name")
+    add_host.add_argument("--switch", required=True, dest="switch_name")
+
     link = commands.add_parser("link", help="Bağlantı yönetimi.")
     link_commands = link.add_subparsers(dest="link_command", required=True)
     add_link = link_commands.add_parser("add", help="İki switch arasında link kurar.")
@@ -46,12 +52,14 @@ def main():
 
     args = parser.parse_args()
 
-    if args.command in ("switch", "link"):
+    if args.command in ("switch", "link", "host"):
         if sys.platform != "linux":
             parser.exit(1, "Canlı ağ yönetimi için Ubuntu'da çalıştır.\n")
 
         if args.command == "switch":
             request = {"action": "switch.add", "name": args.name}
+        elif args.command == "host":
+            request = {"action": "host.add", "name": args.name, "switch": args.switch_name}
         else:
             request = {"action": "link.add", "left": args.left, "right": args.right}
 

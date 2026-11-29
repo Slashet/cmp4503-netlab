@@ -6,6 +6,7 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from .live_link import add_live_link
+from .live_host import add_live_host
 from .management import add_live_switch
 
 
@@ -67,6 +68,16 @@ def apply_admin_request(network, topology, topology_path, request):
 
         updated = add_live_switch(network, topology, topology_path, name)
         return updated, f"{name} eklendi."
+
+    if action == "host.add":
+        name = request.get("name")
+        switch = request.get("switch")
+        if not isinstance(name, str) or not isinstance(switch, str):
+            raise ValueError("Host ve switch adları metin olmalı.")
+
+        updated = add_live_host(network, topology, topology_path, name, switch)
+        address = updated["host_ips"][name]
+        return updated, f"{name}, {switch} switch'ine {address} adresiyle eklendi."
 
     if action == "link.add":
         left = request.get("left")
