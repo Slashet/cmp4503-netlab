@@ -5,10 +5,12 @@ import subprocess
 from contextlib import ExitStack
 from pathlib import Path
 
+from .faults import Faults
 from .live_link import add_live_link
 from .live_host import add_live_host
 from .live_ping import measure_ping
 from .management import add_live_switch
+from .traffic import Traffic
 
 
 RUN_DIR = Path("/run/cmp4503-netlab")
@@ -59,10 +61,16 @@ def read_admin_request(connection):
     return request
 
 
-def apply_admin_request(network, topology, topology_path, request):
+def apply_admin_request(network, topology, topology_path, request, faults, traffic):
     action = request.get("action")
     if action == "ping":
         return topology, measure_ping(network, request)
+
+    if action in ("fault.apply", "fault.clear", "fault.show"):
+        return topology, faults.handle(request)
+
+    if action in ("traffic.start", "traffic.stop", "traffic.list"):
+        return topology, traffic.handle(request)
 
 
     if action == "switch.add":
@@ -102,8 +110,10 @@ def apply_admin_request(network, topology, topology_path, request):
 
 def serve_topology(network, topology, topology_path, stop_requested):
     RUN_DIR.mkdir(mode=0o755, parents=True, exist_ok=True)
+    faults = Faults(network)
 
     with ExitStack() as stack:
+        traffic = stack.enter_context(Traffic(network, RUN_DIR))
         show_server = open_listener(stack, SHOW_SOCKET, 0o666)
         admin_server = open_listener(stack, ADMIN_SOCKET, 0o600)
 
@@ -113,7 +123,9 @@ def serve_topology(network, topology, topology_path, stop_requested):
         print("Mininet ağı ve yönetim kanalı hazır.", flush=True)
 
         while not stop_requested.is_set():
-            for key, _ in selector.select(timeout=0.5):
+            faults.expire()
+            traffic.update()
+            for key, _ in selector.select(timeout=0.2):
                 connection, _ = key.fileobj.accept()
 
                 with connection:
@@ -124,7 +136,7 @@ def serve_topology(network, topology, topology_path, stop_requested):
                         else:
                             request = read_admin_request(connection)
                             topology, message = apply_admin_request(
-                                network, topology, topology_path, request
+                                network, topology, topology_path, request, faults, traffic
                             )
                             reply = {"ok": True, "message": message}
                     except subprocess.CalledProcessError as error:

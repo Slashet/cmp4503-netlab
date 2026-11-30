@@ -28,26 +28,61 @@ def main():
     show.add_argument("--file", type=Path, help="Topolojiyi JSON dosyasından oku.")
 
     switch = commands.add_parser("switch", help="Switch yönetimi.")
-    switch_commands = switch.add_subparsers(dest="switch_command", required=True)
+    switch_commands = switch.add_subparsers(dest="subcommand", required=True)
     add_switch = switch_commands.add_parser("add", help="Çalışan ağa switch ekler.")
     add_switch.add_argument("name")
+    add_switch.set_defaults(action="switch.add")
 
     host = commands.add_parser("host", help="Host yönetimi.")
-    host_commands = host.add_subparsers(dest="host_command", required=True)
+    host_commands = host.add_subparsers(dest="subcommand", required=True)
     add_host = host_commands.add_parser("add", help="Yeni host oluşturup switch'e bağlar.")
     add_host.add_argument("name")
-    add_host.add_argument("--switch", required=True, dest="switch_name")
+    add_host.add_argument("--switch", required=True)
+    add_host.set_defaults(action="host.add")
 
     link = commands.add_parser("link", help="Bağlantı yönetimi.")
-    link_commands = link.add_subparsers(dest="link_command", required=True)
+    link_commands = link.add_subparsers(dest="subcommand", required=True)
     add_link = link_commands.add_parser("add", help="İki switch arasında link kurar.")
     add_link.add_argument("left", help="Birinci switch.")
     add_link.add_argument("right", help="İkinci switch.")
+    add_link.set_defaults(action="link.add")
 
     ping = commands.add_parser("ping", help="İki lab hostu arasında ping ölçer.")
     ping.add_argument("source")
     ping.add_argument("destination")
     ping.add_argument("--count", type=int, choices=range(1, 11), default=3)
+    ping.set_defaults(action="ping")
+
+    fault = commands.add_parser("fault", help="Lab linklerinde geçici arıza yönetimi.")
+    fault_commands = fault.add_subparsers(dest="subcommand", required=True)
+    apply_fault = fault_commands.add_parser("apply", help="Bir linkte arıza uygular.")
+    clear_fault = fault_commands.add_parser("clear", help="Bir linkin arızasını geri alır.")
+    for command in (apply_fault, clear_fault):
+        command.add_argument("left", help="Birinci arayüz, örn. s1-eth3.")
+        command.add_argument("right", help="İkinci arayüz, örn. s2-eth3.")
+    apply_fault.add_argument("kind", choices=("loss", "delay", "down"))
+    apply_fault.add_argument("value", type=float, nargs="?", help="Kayıp yüzdesi veya gecikme (ms).")
+    apply_fault.add_argument("--direction", choices=("left", "right", "both"), default="both")
+    apply_fault.add_argument("--duration", type=float, help="Otomatik geri alma süresi (s).")
+    apply_fault.set_defaults(action="fault.apply")
+    clear_fault.set_defaults(action="fault.clear")
+    fault_commands.add_parser("show", help="Etkin arızaları gösterir.").set_defaults(action="fault.show")
+
+    traffic = commands.add_parser("traffic", help="Sıra numaralı UDP akışlarını yönetir.")
+    traffic_commands = traffic.add_subparsers(dest="subcommand", required=True)
+    start = traffic_commands.add_parser("start", help="Bir UDP akışı başlatır.")
+    start.add_argument("source")
+    start.add_argument("destination")
+    start.add_argument("--size", type=int, default=128, help="UDP yükü (bayt).")
+    start.add_argument("--rate", type=float, default=20, help="Saniyedeki paket.")
+    end = start.add_mutually_exclusive_group()
+    end.add_argument("--count", type=int)
+    end.add_argument("--duration", type=float, help="Akış süresi (s).")
+    start.set_defaults(action="traffic.start")
+    traffic_commands.add_parser("list", help="Akışları ve ölçümleri gösterir.").set_defaults(action="traffic.list")
+    stop = traffic_commands.add_parser("stop", help="Bir UDP akışını durdurur.")
+    stop.add_argument("id")
+    stop.set_defaults(action="traffic.stop")
 
     run = commands.add_parser("run", help="Mininet terminalini açar.")
     serve = commands.add_parser("serve", help="Mininet ağını arka planda çalıştırır.")
@@ -57,23 +92,12 @@ def main():
 
     args = parser.parse_args()
 
-    if args.command in ("switch", "link", "host", "ping"):
+    if hasattr(args, "action"):
         if sys.platform != "linux":
             parser.exit(1, "Canlı ağ yönetimi için Ubuntu'da çalıştır.\n")
 
-        if args.command == "switch":
-            request = {"action": "switch.add", "name": args.name}
-        elif args.command == "host":
-            request = {"action": "host.add", "name": args.name, "switch": args.switch_name}
-        elif args.command == "link":
-            request = {"action": "link.add", "left": args.left, "right": args.right}
-        else:
-            request = {
-                "action": "ping",
-                "source": args.source,
-                "destination": args.destination,
-                "count": args.count,
-            }
+        request = {key: value for key, value in vars(args).items()
+                   if key not in ("command", "subcommand")}
 
         try:
             result = request_admin(request)
