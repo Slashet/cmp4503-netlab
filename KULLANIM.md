@@ -83,11 +83,14 @@ Ubuntu'da iki host adı vererek yeni bir teşhis başlat. Modelin sonucu, şüph
 netlab ai h1 h5
 ```
 
-Sonucu tekrar okumak için aşağıdaki komutu çalıştır. Komut son elle başlattığın AI teşhisini ve monitördeki açık veya kapanmış olayların teşhislerini kontrol eder. En güncel kaydı saat ve kaynak bilgisiyle gösterir. Bu işlem yeni model çağrısı yapmaz.
+Son sonucu tekrar okumak için `netlab ai`, eski tüm teşhisleri eskiden yeniye listelemek için `netlab ai logs` çalıştır. İki komut da elle başlattığın teşhisleri ve monitörün otomatik teşhislerini gösterir, yeni model çağrısı yapmaz.
 
 ```bash
 netlab ai
+netlab ai logs
 ```
+
+Elle başlatılanlar `~/.local/state/cmp4503-netlab/ai-history.jsonl` dosyasında kullanıcıya özel saklanır. Otomatik teşhisler `/var/lib/private/cmp4503-monitor/` altında kalıcıdır ve monitör çalışırken okunabilir bir kopyası `/run/cmp4503-monitor/` altındadır. Monitör kapalıysa veya Foundry ayarı yoksa komut bunu söyler.
 
 ### Foundry ayarı ve ayrıntılı JSON çıktısı
 
@@ -131,6 +134,8 @@ sudo install -D -m 0600 /mnt/d/Dev/Linux/cmp4503-netlab/.env /etc/cmp4503-netlab
 sudo systemctl restart network-monitor
 netlab monitor status
 ```
+
+Monitör paket kaybı, gecikme veya bağlantı kopması gördüğünde (varsayılan olarak üst üste iki ölçümde) ajanı kendiliğinden çağırır. Elle komut gerekmez. Aynı anda tek teşhis çalışır ve iki teşhis arasında en az 30 saniye beklenir. Bekleme sırasında düzelen olaylar teşhis edilmez.
 
 `monitor.env` zaten varsa Foundry satırlarını `sudoedit /etc/cmp4503-netlab/monitor.env` ile güncelle. Bu şekilde mevcut ölçüm eşiği ayarlarını da korursun. `.env` dosyasındaki sonraki değişiklikler servis dosyasına ayrıca aktarılır.
 
