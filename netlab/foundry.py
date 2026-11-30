@@ -2,11 +2,14 @@ import http.client
 import json
 import os
 import re
+import time
 from urllib.parse import urlsplit
 
 
 class ProviderError(ValueError):
-    pass
+    def __init__(self, message, *, requires_responses=False):
+        super().__init__(message)
+        self.requires_responses = requires_responses
 
 
 class Foundry:
@@ -27,36 +30,96 @@ class Foundry:
                 or not re.fullmatch(r"(?:/api/projects/[A-Za-z0-9_.-]+)?(?:/openai/v1)?", path)):
             raise ProviderError("Geçerli bir HTTPS Azure Foundry OpenAI uç noktası gerekli.")
         self.hostname = hostname
-        self.path = (path if path.endswith("/openai/v1") else path + "/openai/v1") + "/chat/completions"
+        self.path = path if path.endswith("/openai/v1") else path + "/openai/v1"
         self.model = None
+        self.use_responses = False
+        self.response_turns = {}
 
     def complete(self, messages, tools, timeout):
+        started = time.monotonic()
+        tool_choice = "required" if len(messages) == 2 else "auto"
+        try:
+            if not self.use_responses:
+                try:
+                    result = self.post("chat/completions", {
+                        "model": self.deployment, "messages": messages, "tools": tools,
+                        "tool_choice": tool_choice, "parallel_tool_calls": False,
+                        "max_completion_tokens": 1600,
+                    }, min(8, timeout))
+                except ProviderError as error:
+                    if not error.requires_responses:
+                        raise
+                    self.use_responses = True
+                else:
+                    self.model = result.get("model")
+                    return result["choices"][0]["message"]
+            remaining = timeout - (time.monotonic() - started)
+            if remaining <= 0:
+                raise ProviderError("Foundry isteği süre sınırına ulaştı.")
+            return self.complete_responses(messages, tools, tool_choice, min(18, remaining))
+        except (KeyError, IndexError, TypeError, AttributeError, json.JSONDecodeError) as error:
+            raise ProviderError("Foundry yanıtı okunamadı.") from error
+
+    def complete_responses(self, messages, tools, tool_choice, timeout):
+        if len(messages) == 2:
+            self.response_turns.clear()
+        input_items = []
+        for index, message in enumerate(messages):
+            if message["role"] == "assistant":
+                input_items.extend(self.response_turns[index])
+            elif message["role"] == "tool":
+                input_items.append({"type": "function_call_output",
+                                    "call_id": message["tool_call_id"], "output": message["content"]})
+            else:
+                input_items.append(message)
+
+        result = self.post("responses", {
+            "model": self.deployment, "input": input_items,
+            "tools": [{"type": "function", **tool["function"]} for tool in tools],
+            "tool_choice": tool_choice, "parallel_tool_calls": False,
+            "max_output_tokens": 2048, "reasoning": {"effort": "low"},
+            "store": False, "include": ["reasoning.encrypted_content"],
+        }, timeout)
+        self.model = result.get("model")
+        if result["status"] != "completed":
+            raise ProviderError("Foundry Responses yanıtı tamamlanmadı.")
+        output = result["output"]
+        self.response_turns[len(messages)] = output
+        calls, content = [], []
+        for item in output:
+            if item["type"] == "function_call":
+                calls.append({"id": item["call_id"], "type": "function",
+                              "function": {"name": item["name"], "arguments": item["arguments"]}})
+            elif item["type"] == "message":
+                content.extend(part["text"] for part in item["content"] if part["type"] == "output_text")
+        return {"content": "\n".join(content) or None, "tool_calls": calls}
+
+    def post(self, route, body, timeout):
         headers = {"Content-Type": "application/json"}
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
         else:
             headers["api-key"] = self.key
-        body = {
-            "model": self.deployment, "messages": messages, "tools": tools,
-            "tool_choice": "required" if len(messages) == 2 else "auto",
-            "parallel_tool_calls": False,
-            "max_completion_tokens": 1600,
-        }
-        connection = http.client.HTTPSConnection(self.hostname, timeout=min(8, timeout))
+        connection = http.client.HTTPSConnection(self.hostname, timeout=timeout)
         try:
-            connection.request("POST", self.path, json.dumps(body), headers)
+            connection.request("POST", f"{self.path}/{route}", json.dumps(body), headers)
             response = connection.getresponse()
             if response.status != 200:
-                raise ProviderError(f"Foundry HTTP {response.status}.")
+                requires_responses = False
+                if response.status == 400 and route == "chat/completions":
+                    try:
+                        error = json.loads(response.read(16384)).get("error", {})
+                        message = error.get("message", "").lower()
+                        requires_responses = (error.get("param") == "reasoning_effort"
+                                              and "function tools" in message and "/v1/responses" in message)
+                    except (ValueError, AttributeError):
+                        pass
+                raise ProviderError(f"Foundry HTTP {response.status}.", requires_responses=requires_responses)
             payload = response.read(128 * 1024 + 1)
             if len(payload) > 128 * 1024:
                 raise ProviderError("Foundry yanıt boyutu sınırı aşıldı.")
-            result = json.loads(payload)
-            self.model = result.get("model")
-            return result["choices"][0]["message"]
+            return json.loads(payload)
         except (OSError, http.client.HTTPException) as error:
             raise ProviderError(f"Foundry bağlantısı tamamlanamadı ({type(error).__name__}).") from error
-        except (KeyError, IndexError, TypeError, AttributeError, json.JSONDecodeError) as error:
-            raise ProviderError("Foundry yanıtı okunamadı.") from error
         finally:
             connection.close()
