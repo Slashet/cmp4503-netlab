@@ -4,6 +4,7 @@ import os
 import sys
 from pathlib import Path
 
+from .agent import diagnose_with_foundry
 from .display import show_topology
 from .live import fetch_live_topology, request_admin, request_measure
 from .monitor import STATUS_PATH
@@ -88,6 +89,22 @@ def main():
     commands.add_parser("inspect", help="Canlı port durumunu ve ölçümleri gösterir.")
     monitor = commands.add_parser("monitor", help="İzleyici durumunu gösterir.")
     monitor.add_subparsers(dest="subcommand", required=True).add_parser("status")
+    diagnosis = commands.add_parser("diagnose", help="Foundry ile bir lab yolunu teşhis eder.")
+    diagnosis.add_argument("source")
+    diagnosis.add_argument("destination")
+
+    experiment = commands.add_parser("experiment", help="Tekrarlı deney ve değerlendirme.")
+    trials = experiment.add_subparsers(dest="subcommand", required=True)
+    trial = trials.add_parser("run", help="Bir koşulu tekrarlı çalıştırıp operatör kaydına yazar.")
+    trial.add_argument("source")
+    trial.add_argument("destination")
+    trial.add_argument("--kind", required=True, choices=("healthy", "loss", "delay", "down"))
+    trial.add_argument("--link", nargs=2, metavar=("LEFT", "RIGHT"))
+    trial.add_argument("--value", type=float)
+    trial.add_argument("--direction", choices=("left", "right", "both"))
+    trial.add_argument("--repeats", type=int, default=3)
+    trial.add_argument("--measure-only", action="store_true", help="Yalnızca gerçek ağ ölçümlerini kaydet.")
+    trials.add_parser("report", help="Teşhis doğruluğunu, süreyi ve yanlış alarm oranını gösterir.")
 
     run = commands.add_parser("run", help="Mininet terminalini açar.")
     serve = commands.add_parser("serve", help="Mininet ağını arka planda çalıştırır.")
@@ -96,6 +113,28 @@ def main():
         command.add_argument("--file", type=Path, required=True)
 
     args = parser.parse_args()
+
+    if args.command == "diagnose":
+        if sys.platform != "linux":
+            parser.exit(1, "Canlı teşhis için Ubuntu'da çalıştır.\n")
+        try:
+            result = diagnose_with_foundry(args.source, args.destination)
+        except ValueError as error:
+            parser.exit(1, f"Teşhis başlatılamadı: {error}\n")
+        print(json.dumps(result, ensure_ascii=False))
+        return
+
+    if args.command == "experiment":
+        if sys.platform != "linux" or os.geteuid() != 0:
+            parser.exit(1, "Deney yönetimi için Ubuntu'da sudo kullan.\n")
+        from .experiment import experiment_report, run_experiment
+
+        try:
+            result = run_experiment(args) if args.subcommand == "run" else experiment_report()
+        except (OSError, ValueError) as error:
+            parser.exit(1, f"Deney işlemi: {error}\n")
+        print(json.dumps(result, ensure_ascii=False))
+        return
 
     if args.command in ("inspect", "monitor"):
         if sys.platform != "linux":

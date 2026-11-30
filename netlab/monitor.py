@@ -3,11 +3,14 @@ import os
 import signal
 import time
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from itertools import combinations, islice
 from pathlib import Path
 from threading import Event
 from uuid import uuid4
 
+from .agent import diagnose_with_foundry
+from .foundry import Foundry
 from .live import request_measure
 
 
@@ -124,11 +127,40 @@ def main():
     signal.signal(signal.SIGINT, finish)
     monitor = Monitor()
     temporary = STATUS_PATH.with_suffix(".tmp")
-    while not stop.is_set():
-        status = monitor.sample()
-        temporary.write_text(json.dumps(status), encoding="utf-8")
-        temporary.replace(STATUS_PATH)
-        stop.wait(monitor.interval)
+    try:
+        Foundry()
+        configured = True
+    except ValueError:
+        configured = False
+
+    task = event = None
+    next_diagnosis = 0
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        while not stop.is_set():
+            status = monitor.sample()
+            if task is not None and task.done():
+                try:
+                    event["diagnosis"] = task.result()
+                except ValueError as error:
+                    event["diagnosis"] = {"error": str(error)}
+                for closed in monitor.history:
+                    if closed["id"] == event["id"]:
+                        closed["diagnosis"] = event["diagnosis"]
+                task = None
+                next_diagnosis = time.monotonic() + 30
+            if configured and status["state"] == "watching" and task is None:
+                if time.monotonic() >= next_diagnosis:
+                    for pair in status["pairs"]:
+                        candidate = pair.get("event")
+                        if candidate and "diagnosis" not in candidate:
+                            event = candidate
+                            task = worker.submit(diagnose_with_foundry, event["source"],
+                                                 event["destination"], event["trigger"])
+                            break
+            status["agent_state"] = "running" if task else ("ready" if configured else "unconfigured")
+            temporary.write_text(json.dumps(status), encoding="utf-8")
+            temporary.replace(STATUS_PATH)
+            stop.wait(monitor.interval)
 
 
 if __name__ == "__main__":
