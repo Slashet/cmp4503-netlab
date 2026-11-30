@@ -15,7 +15,7 @@ def resolve_host_pair(network, source, destination):
     return hosts[source], hosts[destination]
 
 
-def measure_ping(network, request):
+def prepare_ping(network, request):
     source, destination = resolve_host_pair(
         network, request.get("source"), request.get("destination")
     )
@@ -23,7 +23,10 @@ def measure_ping(network, request):
     if type(count) is not int or not 1 <= count <= 10:
         raise ValueError("Paket adedi 1–10 arasında bir tam sayı olmalı.")
 
-    destination_ip = str(IPv4Address(destination.IP()))
+    return source, destination.name, str(IPv4Address(destination.IP())), count
+
+
+def measure_ping(source, destination, destination_ip, count):
     with source.popen(
         ["/usr/bin/ping", "-n", "-i", "0.2", "-W", "1", "-c", str(count), destination_ip],
         env={**os.environ, "LC_ALL": "C"},
@@ -41,7 +44,7 @@ def measure_ping(network, request):
 
     return {
         "source": source.name,
-        "destination": destination.name,
+        "destination": destination,
         "destination_ip": destination_ip,
         **parse_ping_output(output),
     }

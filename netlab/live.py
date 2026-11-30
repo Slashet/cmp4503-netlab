@@ -2,20 +2,25 @@ import json
 import selectors
 import socket
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
+from uuid import uuid4
 
 from .faults import Faults
+from .interfaces import inspect_interfaces
 from .live_link import add_live_link
 from .live_host import add_live_host
-from .live_ping import measure_ping
+from .live_ping import measure_ping, prepare_ping
 from .management import add_live_switch
+from .passive import PassiveCapture
 from .traffic import Traffic
 
 
 RUN_DIR = Path("/run/cmp4503-netlab")
 SHOW_SOCKET = RUN_DIR / "show.sock"
 ADMIN_SOCKET = RUN_DIR / "admin.sock"
+MEASURE_SOCKET = RUN_DIR / "measure.sock"
 
 
 def snapshot_topology(network):
@@ -63,9 +68,6 @@ def read_admin_request(connection):
 
 def apply_admin_request(network, topology, topology_path, request, faults, traffic):
     action = request.get("action")
-    if action == "ping":
-        return topology, measure_ping(network, request)
-
     if action in ("fault.apply", "fault.clear", "fault.show"):
         return topology, faults.handle(request)
 
@@ -108,47 +110,93 @@ def apply_admin_request(network, topology, topology_path, request, faults, traff
     raise ValueError("Bilinmeyen yönetim işlemi.")
 
 
+def send_reply(connection, result=None, error=None):
+    with connection:
+        if error is None:
+            reply = {"ok": True, "message": result}
+        else:
+            detail = getattr(error, "stderr", None)
+            if isinstance(detail, bytes):
+                detail = detail.decode("utf-8", errors="replace")
+            reply = {"ok": False, "error": (detail or str(error)).strip()}
+        try:
+            connection.sendall(json.dumps(reply).encode("utf-8"))
+        except OSError:
+            pass
+
+
+def inspection(network, capture, traffic, lab_id):
+    return {
+        "lab_id": lab_id,
+        "topology": snapshot_topology(network),
+        "addresses": {host.name: host.IP() for host in network.hosts if host.defaultIntf()},
+        "interfaces": inspect_interfaces(network),
+        "passive": capture.report(),
+        "flows": traffic.list(),
+    }
+
+
 def serve_topology(network, topology, topology_path, stop_requested):
     RUN_DIR.mkdir(mode=0o755, parents=True, exist_ok=True)
     faults = Faults(network)
+    lab_id = uuid4().hex
+    pending = {}
 
     with ExitStack() as stack:
         traffic = stack.enter_context(Traffic(network, RUN_DIR))
-        show_server = open_listener(stack, SHOW_SOCKET, 0o666)
-        admin_server = open_listener(stack, ADMIN_SOCKET, 0o600)
-
+        capture = stack.enter_context(PassiveCapture())
+        worker = ThreadPoolExecutor(max_workers=1)
+        stack.callback(worker.shutdown, cancel_futures=True)
         selector = stack.enter_context(selectors.DefaultSelector())
-        selector.register(show_server, selectors.EVENT_READ, "show")
-        selector.register(admin_server, selectors.EVENT_READ, "admin")
+        for path, mode in ((SHOW_SOCKET, 0o666), (MEASURE_SOCKET, 0o666), (ADMIN_SOCKET, 0o600)):
+            server = open_listener(stack, path, mode)
+            selector.register(server, selectors.EVENT_READ, path)
+        def close_measurements():
+            for connection in pending.values():
+                connection.close()
+
+        stack.callback(close_measurements)
         print("Mininet ağı ve yönetim kanalı hazır.", flush=True)
 
         while not stop_requested.is_set():
+            capture.follow(network)
             faults.expire()
             traffic.update()
-            for key, _ in selector.select(timeout=0.2):
-                connection, _ = key.fileobj.accept()
-
-                with connection:
-                    connection.settimeout(2)
+            for task, connection in list(pending.items()):
+                if task.done():
+                    del pending[task]
                     try:
-                        if key.data == "show":
-                            reply = snapshot_topology(network)
-                        else:
-                            request = read_admin_request(connection)
-                            topology, message = apply_admin_request(
-                                network, topology, topology_path, request, faults, traffic
-                            )
-                            reply = {"ok": True, "message": message}
-                    except subprocess.CalledProcessError as error:
-                        detail = (error.stderr or "").strip()
-                        reply = {"ok": False, "error": detail or str(error)}
+                        send_reply(connection, result=task.result())
                     except (ValueError, OSError, subprocess.SubprocessError) as error:
-                        reply = {"ok": False, "error": str(error)}
+                        send_reply(connection, error=error)
 
-                    try:
-                        connection.sendall(json.dumps(reply).encode("utf-8"))
-                    except OSError:
+            for key, _ in selector.select(timeout=0.1):
+                connection, _ = key.fileobj.accept()
+                connection.settimeout(0.15 if key.data != ADMIN_SOCKET else 2)
+                try:
+                    if key.data == SHOW_SOCKET:
+                        with connection:
+                            connection.sendall(json.dumps(snapshot_topology(network)).encode("utf-8"))
                         continue
+                    request = read_admin_request(connection)
+                    action = request.get("action")
+                    if action == "ping":
+                        if len(pending) >= 4:
+                            raise ValueError("Ölçüm kuyruğu dolu.")
+                        args = prepare_ping(network, request)
+                        pending[worker.submit(measure_ping, *args)] = connection
+                        continue
+                    if key.data == MEASURE_SOCKET:
+                        if action != "inspect":
+                            raise ValueError("Ölçüm kanalında bu işleme izin verilmiyor.")
+                        result = inspection(network, capture, traffic, lab_id)
+                    else:
+                        topology, result = apply_admin_request(
+                            network, topology, topology_path, request, faults, traffic
+                        )
+                    send_reply(connection, result=result)
+                except (ValueError, OSError, subprocess.SubprocessError) as error:
+                    send_reply(connection, error=error)
 
 
 def fetch_live_topology():
@@ -160,9 +208,17 @@ def fetch_live_topology():
 
 
 def request_admin(request):
+    return request_local(ADMIN_SOCKET, request)
+
+
+def request_measure(request):
+    return request_local(MEASURE_SOCKET, request)
+
+
+def request_local(path, request):
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
         client.settimeout(30)
-        client.connect(str(ADMIN_SOCKET))
+        client.connect(str(path))
         client.sendall(json.dumps(request).encode("utf-8") + b"\n")
 
         with client.makefile("r", encoding="utf-8") as response:

@@ -5,7 +5,8 @@ import sys
 from pathlib import Path
 
 from .display import show_topology
-from .live import fetch_live_topology, request_admin
+from .live import fetch_live_topology, request_admin, request_measure
+from .monitor import STATUS_PATH
 from .validation import validate_topology
 
 
@@ -84,6 +85,10 @@ def main():
     stop.add_argument("id")
     stop.set_defaults(action="traffic.stop")
 
+    commands.add_parser("inspect", help="Canlı port durumunu ve ölçümleri gösterir.")
+    monitor = commands.add_parser("monitor", help="İzleyici durumunu gösterir.")
+    monitor.add_subparsers(dest="subcommand", required=True).add_parser("status")
+
     run = commands.add_parser("run", help="Mininet terminalini açar.")
     serve = commands.add_parser("serve", help="Mininet ağını arka planda çalıştırır.")
 
@@ -91,6 +96,19 @@ def main():
         command.add_argument("--file", type=Path, required=True)
 
     args = parser.parse_args()
+
+    if args.command in ("inspect", "monitor"):
+        if sys.platform != "linux":
+            parser.exit(1, "Canlı sorgu için Ubuntu'da çalıştır.\n")
+        try:
+            if args.command == "inspect":
+                result = request_measure({"action": "inspect"})
+            else:
+                result = json.loads(STATUS_PATH.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            parser.exit(1, f"Canlı durum okunamadı: {error}\n")
+        print(json.dumps(result, ensure_ascii=False))
+        return
 
     if hasattr(args, "action"):
         if sys.platform != "linux":
