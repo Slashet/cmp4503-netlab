@@ -12,6 +12,8 @@ def resolve_host_pair(network, source, destination):
             raise ValueError(f"Bilinmeyen lab hostu: {name!r}")
     if source == destination:
         raise ValueError("Kaynak ve hedef farklı hostlar olmalı.")
+    if not hosts[source].defaultIntf() or not hosts[destination].defaultIntf():
+        raise ValueError("Kaynak ve hedef host bir lab linkine bağlı olmalı.")
     return hosts[source], hosts[destination]
 
 

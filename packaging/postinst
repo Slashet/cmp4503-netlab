@@ -1,0 +1,28 @@
+#!/bin/sh
+set -eu
+
+if [ "$1" = configure ]; then
+    state=/var/lib/cmp4503-netlab
+    install -d -m 0755 "$state"
+    if [ ! -e "$state/topology.json" ]; then
+        sample=$(mktemp "$state/.topology.XXXXXX")
+        trap 'rm -f "$sample"' EXIT
+        install -m 0600 /usr/share/cmp4503-netlab/topology.json "$sample"
+        if ! ln "$sample" "$state/topology.json"; then
+            test -f "$state/topology.json"
+        fi
+    fi
+    if deb-systemd-helper --quiet was-enabled cmp4503.target; then
+        deb-systemd-helper enable cmp4503.target >/dev/null
+    else
+        deb-systemd-helper update-state cmp4503.target >/dev/null
+    fi
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+        if [ -z "${2:-}" ]; then
+            deb-systemd-invoke start cmp4503.target
+        else
+            deb-systemd-invoke try-restart mininet-lab.service network-monitor.service
+        fi
+    fi
+fi

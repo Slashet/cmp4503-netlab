@@ -1,0 +1,38 @@
+#!/bin/sh
+set -eu
+
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+    echo "Usage: $0 OUTPUT_DIRECTORY [VERSION]" >&2
+    exit 2
+fi
+
+output=$1
+version=${2:-0.1.0}
+dpkg --validate-version "$version"
+source=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+staging=$(mktemp -d)
+trap 'rm -rf -- "$staging"' EXIT
+mkdir -p "$output"
+install -d "$staging/DEBIAN" "$staging/opt/cmp4503-netlab/netlab" \
+    "$staging/usr/lib/systemd/system" "$staging/usr/share/cmp4503-netlab" "$staging/usr/bin"
+install -m 0644 "$source"/netlab/*.py "$staging/opt/cmp4503-netlab/netlab/"
+install -m 0644 "$source"/systemd/*.service "$source"/systemd/*.target "$staging/usr/lib/systemd/system/"
+install -m 0644 "$source/ornek-ag.json" "$staging/usr/share/cmp4503-netlab/topology.json"
+install -m 0755 "$source/packaging/netlab" "$staging/usr/bin/netlab"
+install -m 0755 "$source"/packaging/postinst "$source"/packaging/prerm "$source"/packaging/postrm "$staging/DEBIAN/"
+if [ -f "$source/README.md" ]; then
+    install -D -m 0644 "$source/README.md" "$staging/usr/share/doc/cmp4503-netlab/README.md"
+fi
+cat > "$staging/DEBIAN/control" <<EOF
+Package: cmp4503-netlab
+Version: $version
+Section: net
+Priority: optional
+Architecture: all
+Maintainer: Melih Tekin <tmelih86@gmail.com>
+Depends: python3 (>= 3.12), mininet, openvswitch-switch, iproute2, iputils-ping, util-linux, init-system-helpers
+Description: CMP4503 Mininet troubleshooting laboratory
+ Local Mininet emulation with a UDP traffic generator, reversible link
+ conditions, a read-only monitor and an optional Foundry diagnosis client.
+EOF
+dpkg-deb --root-owner-group --build "$staging" "$output/cmp4503-netlab_${version}_all.deb"

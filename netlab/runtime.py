@@ -2,8 +2,11 @@ import re
 import signal
 from threading import Event
 
+from .addressing import LAB_NETWORK
 from .live import serve_topology
 from .live_host import checked_host_ips
+from .link_plan import validate_switch_forest
+from .management import checked_switch_dpids
 
 
 def run_lab(topology, *, topology_path, background=False):
@@ -11,6 +14,7 @@ def run_lab(topology, *, topology_path, background=False):
     from mininet.net import Mininet
     from mininet.node import OVSBridge
     from mininet.topo import Topo
+    from mininet.util import ipAdd
 
     plan = Topo()
 
@@ -18,8 +22,10 @@ def run_lab(topology, *, topology_path, background=False):
         if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]*", name):
             raise ValueError(f"Mininet için geçersiz cihaz adı: {name!r}")
 
+    validate_switch_forest(topology)
+    dpids = checked_switch_dpids(topology)
     for number, switch in enumerate(topology["switches"], start=1):
-        plan.addSwitch(switch, dpid=f"{number:016x}")
+        plan.addSwitch(switch, dpid=dpids.get(switch, f"{number:016x}"))
 
     addresses = checked_host_ips(topology)
     for host in topology["hosts"]:
@@ -54,6 +60,11 @@ def run_lab(topology, *, topology_path, background=False):
 
     try:
         network.build()
+        for number, host in enumerate(network.hosts, start=1):
+            if not host.defaultIntf():
+                # Mininet clears the configured IP when building a host with no ports.
+                address = ipAdd(number, LAB_NETWORK.prefixlen, int(LAB_NETWORK.network_address))
+                host.params["ip"] = addresses.get(host.name, f"{address}/{LAB_NETWORK.prefixlen}")
         network.start()
 
         if background:

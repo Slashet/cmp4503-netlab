@@ -11,8 +11,17 @@ def plan_host_add(topology, host_name, switch_name):
     if host_name in topology["hosts"] or host_name in topology["switches"]:
         raise ValueError(f"'{host_name}' cihaz adı zaten kullanılıyor.")
 
+    updated = {**topology, "hosts": [*topology["hosts"], host_name]}
+    return plan_host_link(updated, host_name, switch_name)
+
+
+def plan_host_link(topology, host_name, switch_name):
+    if host_name not in topology["hosts"]:
+        raise ValueError(f"Host bulunamadı: {host_name}")
     if switch_name not in topology["switches"]:
         raise ValueError(f"Switch bulunamadı: {switch_name}")
+    if any(host_name in (link["left"], link["right"]) for link in topology.get("links", [])):
+        raise ValueError(f"{host_name} zaten bağlı.")
 
     switch_port = first_free_switch_port(topology, switch_name)
 
@@ -28,7 +37,6 @@ def plan_host_add(topology, host_name, switch_name):
     }
 
     updated = topology.copy()
-    updated["hosts"] = [*topology["hosts"], host_name]
     updated["links"] = [*topology.get("links", []), new_link]
 
     validate_topology(updated)

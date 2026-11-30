@@ -10,10 +10,11 @@ from uuid import uuid4
 from .faults import Faults
 from .interfaces import inspect_interfaces
 from .live_link import add_live_link
-from .live_host import add_live_host
+from .live_host import add_live_host, attach_live_host, live_host_ips
 from .live_ping import measure_ping, prepare_ping
 from .management import add_live_switch
 from .passive import PassiveCapture
+from .removal import remove_live
 from .traffic import Traffic
 
 
@@ -66,8 +67,10 @@ def read_admin_request(connection):
     return request
 
 
-def apply_admin_request(network, topology, topology_path, request, faults, traffic):
+def apply_admin_request(network, topology, topology_path, request, faults, traffic, pending):
     action = request.get("action")
+    if action in ("host.remove", "switch.remove", "link.remove"):
+        return remove_live(network, topology, topology_path, request, faults, traffic, pending)
     if action in ("fault.apply", "fault.clear", "fault.show"):
         return topology, faults.handle(request)
 
@@ -99,11 +102,15 @@ def apply_admin_request(network, topology, topology_path, request, faults, traff
         if not isinstance(left, str) or not isinstance(right, str):
             raise ValueError("İki switch adı da metin olmalı.")
 
-        updated = add_live_link(network, topology, topology_path, left, right)
+        if left in topology["hosts"] or right in topology["hosts"]:
+            host, switch = (left, right) if left in topology["hosts"] else (right, left)
+            updated = attach_live_host(network, topology, topology_path, host, switch)
+        else:
+            updated = add_live_link(network, topology, topology_path, left, right)
         link = updated["links"][-1]
         message = (
-            f"{left}-eth{link['left_port']} <-> "
-            f"{right}-eth{link['right_port']} eklendi."
+            f"{link['left']}-eth{link['left_port']} <-> "
+            f"{link['right']}-eth{link['right_port']} eklendi."
         )
         return updated, message
 
@@ -130,6 +137,8 @@ def inspection(network, capture, traffic, lab_id):
         "lab_id": lab_id,
         "topology": snapshot_topology(network),
         "addresses": {host.name: host.IP() for host in network.hosts if host.defaultIntf()},
+        "host_cidrs": live_host_ips(network),
+        "switch_dpids": {switch.name: switch.dpid for switch in network.switches},
         "interfaces": inspect_interfaces(network),
         "passive": capture.report(),
         "flows": traffic.list(),
@@ -192,7 +201,7 @@ def serve_topology(network, topology, topology_path, stop_requested):
                         result = inspection(network, capture, traffic, lab_id)
                     else:
                         topology, result = apply_admin_request(
-                            network, topology, topology_path, request, faults, traffic
+                            network, topology, topology_path, request, faults, traffic, pending
                         )
                     send_reply(connection, result=result)
                 except (ValueError, OSError, subprocess.SubprocessError) as error:

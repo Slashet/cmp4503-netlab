@@ -1,6 +1,7 @@
 [Unit]
 Description=CMP4503 Network Monitor
 After=mininet-lab.service
+PartOf=cmp4503.target
 
 [Service]
 Type=exec

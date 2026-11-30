@@ -1,0 +1,6 @@
+[Unit]
+Description=CMP4503 Network Lab and Monitor
+Wants=mininet-lab.service network-monitor.service
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+    deb-systemd-invoke stop cmp4503.target mininet-lab.service network-monitor.service
+fi

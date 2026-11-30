@@ -1,0 +1,7 @@
+#!/usr/bin/python3 -IB
+import sys
+
+sys.path.insert(0, "/opt/cmp4503-netlab")
+from netlab.__main__ import main
+
+main()

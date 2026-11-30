@@ -1,6 +1,24 @@
 from .validation import validate_topology
 
 
+def validate_switch_forest(topology):
+    parent = {name: name for name in topology["switches"]}
+
+    def root(name):
+        while parent[name] != name:
+            parent[name] = parent[parent[name]]
+            name = parent[name]
+        return name
+
+    for link in topology.get("links", []):
+        left, right = link["left"], link["right"]
+        if left in parent and right in parent:
+            first, second = root(left), root(right)
+            if first == second:
+                raise ValueError(f"Switch bağlantısı L2 döngüsü oluşturuyor: {left} <-> {right}")
+            parent[first] = second
+
+
 def first_free_switch_port(topology, switch_name):
     used_ports = set()
 
@@ -40,5 +58,6 @@ def plan_switch_link(topology, left, right):
     updated = topology.copy()
     updated["links"] = [*links, new_link]
     validate_topology(updated)
+    validate_switch_forest(updated)
 
     return updated

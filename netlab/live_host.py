@@ -3,7 +3,7 @@ import socket
 from ipaddress import IPv4Interface
 
 from .addressing import LAB_NETWORK, next_host_address
-from .host_plan import plan_host_add
+from .host_plan import plan_host_add, plan_host_link
 from .live_link import ovs
 from .storage import save_topology
 
@@ -46,33 +46,52 @@ def live_host_ips(network):
 
     for host in network.hosts:
         interface = host.defaultIntf()
-        if interface is None or not interface.IP():
+        if interface is not None and interface.IP():
+            addresses[host.name] = f"{interface.IP()}/{interface.prefixLen}"
+        elif host.params.get("ip"):
+            addresses[host.name] = str(IPv4Interface(host.params["ip"]))
+        else:
             raise ValueError(f"{host.name} için canlı IPv4 adresi okunamadı.")
-
-        addresses[host.name] = f"{interface.IP()}/{interface.prefixLen}"
 
     return addresses
 
 
 def add_live_host(network, topology, topology_path, host_name, switch_name):
     updated = plan_host_add(topology, host_name, switch_name)
+    addresses = live_host_ips(network)
+    address = next_host_address(addresses.values())
+    updated["host_ips"] = {**addresses, host_name: address}
+    checked_host_ips(updated)
+    host = network.addHost(host_name, ip=address)
+    try:
+        attach_host(network, topology_path, updated, host, address)
+    except Exception:
+        network.delHost(host)
+        raise
+    return updated
+
+
+def attach_live_host(network, topology, topology_path, host_name, switch_name):
+    updated = plan_host_link(topology, host_name, switch_name)
+    updated["host_ips"] = live_host_ips(network)
+    checked_host_ips(updated)
+    attach_host(network, topology_path, updated, network.get(host_name), updated["host_ips"][host_name])
+    return updated
+
+
+def attach_host(network, topology_path, updated, host, address):
     spec = updated["links"][-1]
     switch_port = spec["right_port"]
+    switch_name = spec["right"]
     switch_interface = f"{switch_name}-eth{switch_port}"
-    host_interface = f"{host_name}-eth0"
+    host_interface = f"{host.name}-eth0"
 
     existing = {name for _, name in socket.if_nameindex()}
     for name in (switch_interface, host_interface):
         if name in existing:
             raise ValueError(f"Linux arayüzü zaten mevcut: {name}")
 
-    addresses = live_host_ips(network)
-    address = next_host_address(addresses.values())
-    updated["host_ips"] = {**addresses, host_name: address}
-    checked_host_ips(updated)
-
     switch = network.get(switch_name)
-    host = network.addHost(host_name, ip=address)
     link = None
     attached = False
 
@@ -101,7 +120,7 @@ def add_live_host(network, topology, topology_path, host_name, switch_name):
             if entry.get("family") == "inet"
         }
         if address not in actual:
-            raise ValueError(f"{host_name} üzerinde {address} doğrulanamadı.")
+            raise ValueError(f"{host.name} üzerinde {address} doğrulanamadı.")
 
         save_topology(topology_path, updated)
 
@@ -110,11 +129,6 @@ def add_live_host(network, topology, topology_path, host_name, switch_name):
             if attached:
                 ovs("--if-exists", "del-port", switch_name, switch_interface)
         finally:
-            try:
-                if link is not None:
-                    network.delLink(link)
-            finally:
-                network.delHost(host)
+            if link is not None:
+                network.delLink(link)
         raise
-
-    return updated
