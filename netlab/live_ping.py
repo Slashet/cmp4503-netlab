@@ -1,0 +1,47 @@
+import os
+import subprocess
+from ipaddress import IPv4Address
+
+from .ping import parse_ping_output
+
+
+def resolve_host_pair(network, source, destination):
+    hosts = {host.name: host for host in network.hosts}
+    for name in (source, destination):
+        if not isinstance(name, str) or name not in hosts:
+            raise ValueError(f"Bilinmeyen lab hostu: {name!r}")
+    if source == destination:
+        raise ValueError("Kaynak ve hedef farklı hostlar olmalı.")
+    return hosts[source], hosts[destination]
+
+
+def measure_ping(network, request):
+    source, destination = resolve_host_pair(
+        network, request.get("source"), request.get("destination")
+    )
+    count = request.get("count")
+    if type(count) is not int or not 1 <= count <= 10:
+        raise ValueError("Paket adedi 1–10 arasında bir tam sayı olmalı.")
+
+    destination_ip = str(IPv4Address(destination.IP()))
+    with source.popen(
+        ["/usr/bin/ping", "-n", "-i", "0.2", "-W", "1", "-c", str(count), destination_ip],
+        env={**os.environ, "LC_ALL": "C"},
+        text=True,
+    ) as process:
+        try:
+            output, errors = process.communicate(timeout=6)
+        except subprocess.TimeoutExpired as error:
+            process.kill()
+            process.communicate()
+            raise ValueError("Ping 6 saniyede tamamlanamadı.") from error
+
+    if process.returncode not in (0, 1) or errors.strip():
+        raise ValueError(f"Ping çalıştırılamadı: {errors.strip() or process.returncode}")
+
+    return {
+        "source": source.name,
+        "destination": destination.name,
+        "destination_ip": destination_ip,
+        **parse_ping_output(output),
+    }

@@ -44,6 +44,11 @@ def main():
     add_link.add_argument("left", help="Birinci switch.")
     add_link.add_argument("right", help="İkinci switch.")
 
+    ping = commands.add_parser("ping", help="İki lab hostu arasında ping ölçer.")
+    ping.add_argument("source")
+    ping.add_argument("destination")
+    ping.add_argument("--count", type=int, choices=range(1, 11), default=3)
+
     run = commands.add_parser("run", help="Mininet terminalini açar.")
     serve = commands.add_parser("serve", help="Mininet ağını arka planda çalıştırır.")
 
@@ -52,7 +57,7 @@ def main():
 
     args = parser.parse_args()
 
-    if args.command in ("switch", "link", "host"):
+    if args.command in ("switch", "link", "host", "ping"):
         if sys.platform != "linux":
             parser.exit(1, "Canlı ağ yönetimi için Ubuntu'da çalıştır.\n")
 
@@ -60,11 +65,19 @@ def main():
             request = {"action": "switch.add", "name": args.name}
         elif args.command == "host":
             request = {"action": "host.add", "name": args.name, "switch": args.switch_name}
-        else:
+        elif args.command == "link":
             request = {"action": "link.add", "left": args.left, "right": args.right}
+        else:
+            request = {
+                "action": "ping",
+                "source": args.source,
+                "destination": args.destination,
+                "count": args.count,
+            }
 
         try:
-            print(request_admin(request))
+            result = request_admin(request)
+            print(result if isinstance(result, str) else json.dumps(result, ensure_ascii=False))
         except PermissionError:
             parser.exit(1, "Bu yönetim işlemi için sudo kullan.\n")
         except (FileNotFoundError, ConnectionRefusedError):

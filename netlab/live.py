@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .live_link import add_live_link
 from .live_host import add_live_host
+from .live_ping import measure_ping
 from .management import add_live_switch
 
 
@@ -60,6 +61,9 @@ def read_admin_request(connection):
 
 def apply_admin_request(network, topology, topology_path, request):
     action = request.get("action")
+    if action == "ping":
+        return topology, measure_ping(network, request)
+
 
     if action == "switch.add":
         name = request.get("name")
