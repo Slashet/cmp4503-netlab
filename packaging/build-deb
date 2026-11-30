@@ -20,9 +20,11 @@ install -m 0644 "$source"/systemd/*.service "$source"/systemd/*.target "$staging
 install -m 0644 "$source/ornek-ag.json" "$staging/usr/share/cmp4503-netlab/topology.json"
 install -m 0755 "$source/packaging/netlab" "$staging/usr/bin/netlab"
 install -m 0755 "$source"/packaging/postinst "$source"/packaging/prerm "$source"/packaging/postrm "$staging/DEBIAN/"
-if [ -f "$source/README.md" ]; then
-    install -D -m 0644 "$source/README.md" "$staging/usr/share/doc/cmp4503-netlab/README.md"
-fi
+for document in README.md KULLANIM.md; do
+    if [ -f "$source/$document" ]; then
+        install -D -m 0644 "$source/$document" "$staging/usr/share/doc/cmp4503-netlab/$document"
+    fi
+done
 cat > "$staging/DEBIAN/control" <<EOF
 Package: cmp4503-netlab
 Version: $version

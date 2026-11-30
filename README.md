@@ -2,6 +2,8 @@
 
 Tek Ubuntu 24.04 makinesinde çalışan Mininet laboratuvarı. Lab servisi ağı ve arıza araçlarını yönetir. Ayrı izleyici servisi trafiği gözlemler, sınırlı ping ölçer ve yapılandırıldığında Foundry ajanını çağırır.
 
+İlk çalıştırma, canlı teşhis demosu ve deney raporu için [kullanım kılavuzuna](KULLANIM.md) bak.
+
 ## Kurulum
 
 ```bash
