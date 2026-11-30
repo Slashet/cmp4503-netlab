@@ -75,7 +75,21 @@ sudo netlab ping h1 h3 --count 5
 
 ## Foundry ile teşhis
 
-### Terminalden tek teşhis
+### AI sonucunu terminalde gör
+
+Ubuntu'da iki host adı vererek yeni bir teşhis başlat. Modelin sonucu, şüpheli bağlantı ve Türkçe açıklama aynı terminalde görünür.
+
+```bash
+netlab ai h1 h5
+```
+
+Sonucu tekrar okumak için aşağıdaki komutu çalıştır. Komut son elle başlattığın AI teşhisini ve monitördeki açık veya kapanmış olayların teşhislerini kontrol eder. En güncel kaydı saat ve kaynak bilgisiyle gösterir. Bu işlem yeni model çağrısı yapmaz.
+
+```bash
+netlab ai
+```
+
+### Foundry ayarı ve ayrıntılı JSON çıktısı
 
 Windows repo kökündeki `.env` dosyasında Foundry uç noktası, deployment adı ve API anahtarı veya Entra token'ı bulunmalı. Projenin **Home** sayfasından uç noktayı ve anahtarı, **Build → Models** bölümünden deployment adını al. [Microsoft Foundry portal kılavuzu](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/how-to/deploy-foundry-models)
 
@@ -86,7 +100,14 @@ NETLAB_FOUNDRY_API_KEY=
 NETLAB_FOUNDRY_TOKEN=
 ```
 
-Anahtarı veya token'ı kendi `.env` dosyana gir. Aynı Ubuntu terminalinde bu dosyayı ortama yükleyip teşhisi çalıştır.
+Anahtarı veya token'ı kendi `.env` dosyana gir. Yeni bir WSL kullanıcısı için bir kez aşağıdaki bağlantıyı oluştur. Bundan sonra `netlab ai h1 h5` ayarları bu dosyadan okur. Terminalde Foundry değişkenleri zaten tanımlıysa o ayarlar kullanılır.
+
+```bash
+mkdir -p ~/.config/cmp4503-netlab
+ln -s /mnt/d/Dev/Linux/cmp4503-netlab/.env ~/.config/cmp4503-netlab/foundry.env
+```
+
+Modelin kullandığı ölçümleri de JSON olarak görmek için aynı Ubuntu terminalinde ortamı yükleyip `diagnose` çalıştır.
 
 ```bash
 NETLAB_ENV=/mnt/d/Dev/Linux/cmp4503-netlab/.env
@@ -125,20 +146,10 @@ netlab monitor status
 
 1. `netlab show` ile topolojiyi göster. `sudo netlab ping h1 h3 --count 5` ile sağlıklı sonucu al. Monitörde `watching` ve `ready` durumlarını kontrol et.
 2. `sudo netlab fault apply s1-eth3 s2-eth3 down --duration 85` ile linki kapat. `h1 → h3` ile `h1 → h2` pinglerini karşılaştır.
-3. Monitör çıktısındaki `pairs[].event` alanında önce ölçüm olayını, ardından `pairs[].event.diagnosis` içinde ajan sonucunu göster.
+3. `watch -n 2 netlab ai` ile son teşhisi izle. Yeni sonuç geldiğinde kaynak olarak “Monitör olayı” görünür. İzlemeyi `Ctrl+C` ile bitir.
 4. `sudo netlab fault clear s1-eth3 s2-eth3` komutuyla linki geri aç. `h1 → h3` pingini tekrar çalıştır.
 
-Aktif olayları topoloji çıktısından ayırarak görmek için şu komutu kullan. Ajan çalışırken komutu birkaç saniye sonra tekrar çalıştırabilirsin.
-
-```bash
-netlab monitor status | python3 -c '
-import json, sys
-s = json.load(sys.stdin)
-events = [p["event"] for p in s["pairs"] if "event" in p]
-print(json.dumps({"state": s["state"], "agent_state": s["agent_state"], "events": events},
-                 ensure_ascii=False, indent=2))
-'
-```
+Açık olayın ham ölçümlerini görmek için `netlab monitor status` çıktısında `pairs[].event.trigger` alanına bak.
 
 Canlı WSL kabul testinde monitör kopmadan 4,4 saniye sonra olayı açtı. GPT‑6.2 Astra teşhisi 20,5 saniyede tamamladı ve `s1-eth3 ↔ s2-eth3` linkini doğru buldu. Bu süreler o tek koşuda ölçüldü.
 

@@ -143,9 +143,11 @@ def main():
                     event["diagnosis"] = task.result()
                 except ValueError as error:
                     event["diagnosis"] = {"error": str(error)}
+                event["diagnosed_at"] = time.time()
                 for closed in monitor.history:
                     if closed["id"] == event["id"]:
                         closed["diagnosis"] = event["diagnosis"]
+                        closed["diagnosed_at"] = event["diagnosed_at"]
                 task = None
                 next_diagnosis = time.monotonic() + 30
             if configured and status["state"] == "watching" and task is None:

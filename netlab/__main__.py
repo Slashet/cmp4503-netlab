@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 from .agent import diagnose_with_foundry
+from .ai_view import latest_result, manual_result, show_result, user_settings
 from .display import show_topology
 from .live import fetch_live_topology, request_admin, request_measure
 from .monitor import STATUS_PATH
@@ -101,6 +102,9 @@ def main():
     diagnosis = commands.add_parser("diagnose", help="Foundry ile bir lab yolunu teşhis eder.")
     diagnosis.add_argument("source")
     diagnosis.add_argument("destination")
+    ai = commands.add_parser("ai", help="Son AI teşhisini Türkçe gösterir. İki host verilirse yeni teşhis çalıştırır.")
+    ai.add_argument("source", nargs="?", help="Kaynak host, örn. h1.")
+    ai.add_argument("destination", nargs="?", help="Hedef host, örn. h5.")
 
     experiment = commands.add_parser("experiment", help="Tekrarlı deney ve değerlendirme.")
     trials = experiment.add_subparsers(dest="subcommand", required=True)
@@ -122,6 +126,25 @@ def main():
         command.add_argument("--file", type=Path, required=True)
 
     args = parser.parse_args()
+
+    if args.command == "ai":
+        if args.source and not args.destination:
+            ai.error("Yeni teşhis için iki host ver. Örnek: netlab ai h1 h5")
+        if not args.source:
+            record = latest_result(STATUS_PATH)
+            if record:
+                show_result(record)
+            return
+        if sys.platform != "linux":
+            parser.exit(1, "Canlı teşhis için Ubuntu'da çalıştır.\n")
+        try:
+            if sys.stderr.isatty():
+                print(f"{args.source} → {args.destination} için AI teşhisi çalışıyor…", file=sys.stderr)
+            result = diagnose_with_foundry(args.source, args.destination, settings=user_settings())
+        except (OSError, ValueError) as error:
+            parser.exit(1, f"Teşhis başlatılamadı: {error}\n")
+        show_result(manual_result(args.source, args.destination, result))
+        return
 
     if args.command == "diagnose":
         if sys.platform != "linux":

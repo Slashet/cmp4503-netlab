@@ -172,7 +172,7 @@ def diagnose(source, destination, complete, measure=request_measure, trigger=Non
             "elapsed_seconds": round(time.monotonic() - started, 3)}
 
 
-def diagnose_with_foundry(source, destination, trigger=None):
-    foundry = Foundry()
+def diagnose_with_foundry(source, destination, trigger=None, *, settings=None):
+    foundry = Foundry(settings)
     result = diagnose(source, destination, foundry.complete, trigger=trigger)
     return {**result, "deployment": foundry.deployment, "model": foundry.model}

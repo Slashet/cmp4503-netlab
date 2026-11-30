@@ -13,11 +13,12 @@ class ProviderError(ValueError):
 
 
 class Foundry:
-    def __init__(self):
-        endpoint = os.environ.get("NETLAB_FOUNDRY_ENDPOINT", "")
-        self.deployment = os.environ.get("NETLAB_FOUNDRY_DEPLOYMENT", "")
-        self.key = os.environ.get("NETLAB_FOUNDRY_API_KEY")
-        self.token = os.environ.get("NETLAB_FOUNDRY_TOKEN")
+    def __init__(self, settings=None):
+        settings = os.environ if settings is None else settings
+        endpoint = settings.get("NETLAB_FOUNDRY_ENDPOINT", "")
+        self.deployment = settings.get("NETLAB_FOUNDRY_DEPLOYMENT", "")
+        self.key = settings.get("NETLAB_FOUNDRY_API_KEY")
+        self.token = settings.get("NETLAB_FOUNDRY_TOKEN")
         if not (endpoint and self.deployment and (self.key or self.token)):
             raise ProviderError("Foundry uç noktası, deployment ve kimlik bilgisi gerekli.")
         url = urlsplit(endpoint)
