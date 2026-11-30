@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import signal
 import time
 from collections import deque
@@ -10,6 +11,7 @@ from threading import Event
 from uuid import uuid4
 
 from .agent import diagnose_with_foundry
+from .ai_view import HISTORY, save_result
 from .foundry import Foundry
 from .live import request_measure
 
@@ -117,6 +119,17 @@ class Monitor:
         }
 
 
+def history_paths():
+    public = STATUS_PATH.with_name(HISTORY)
+    if not os.environ.get("STATE_DIRECTORY"):
+        return [public]
+    # DynamicUser keeps the state directory private, so users read a copy next to the status file.
+    durable = Path(os.environ["STATE_DIRECTORY"]) / HISTORY
+    if durable.exists():
+        shutil.copyfile(durable, public)
+    return [public, durable]
+
+
 def main():
     stop = Event()
 
@@ -127,6 +140,7 @@ def main():
     signal.signal(signal.SIGINT, finish)
     monitor = Monitor()
     temporary = STATUS_PATH.with_suffix(".tmp")
+    history = history_paths()
     try:
         Foundry()
         configured = True
@@ -144,6 +158,7 @@ def main():
                 except ValueError as error:
                     event["diagnosis"] = {"error": str(error)}
                 event["diagnosed_at"] = time.time()
+                save_result(event["source"], event["destination"], "Monitör olayı", event["diagnosis"], *history)
                 for closed in monitor.history:
                     if closed["id"] == event["id"]:
                         closed["diagnosis"] = event["diagnosis"]

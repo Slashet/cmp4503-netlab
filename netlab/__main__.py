@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from .agent import diagnose_with_foundry
-from .ai_view import latest_result, manual_result, show_result, user_settings
+from .ai_view import all_results, manual_result, show_result, user_settings
 from .display import show_topology
 from .live import fetch_live_topology, request_admin, request_measure
 from .monitor import STATUS_PATH
@@ -102,8 +102,9 @@ def main():
     diagnosis = commands.add_parser("diagnose", help="Foundry ile bir lab yolunu teşhis eder.")
     diagnosis.add_argument("source")
     diagnosis.add_argument("destination")
-    ai = commands.add_parser("ai", help="Son AI teşhisini Türkçe gösterir. İki host verilirse yeni teşhis çalıştırır.")
-    ai.add_argument("source", nargs="?", help="Kaynak host, örn. h1.")
+    ai = commands.add_parser("ai", help="Son AI teşhisini gösterir. 'logs' tüm eski teşhisleri listeler. "
+                             "İki host verilirse yeni teşhis çalıştırır.")
+    ai.add_argument("source", nargs="?", help="Kaynak host (örn. h1) veya logs.")
     ai.add_argument("destination", nargs="?", help="Hedef host, örn. h5.")
 
     experiment = commands.add_parser("experiment", help="Tekrarlı deney ve değerlendirme.")
@@ -128,12 +129,16 @@ def main():
     args = parser.parse_args()
 
     if args.command == "ai":
-        if args.source and not args.destination:
+        if args.source not in (None, "logs") and not args.destination:
             ai.error("Yeni teşhis için iki host ver. Örnek: netlab ai h1 h5")
-        if not args.source:
-            record = latest_result(STATUS_PATH)
-            if record:
+        if not args.destination:
+            records = all_results(STATUS_PATH)
+            if not records:
+                print("Henüz kayıtlı AI teşhisi yok. Yeni bir teşhis için: netlab ai h1 h5")
+            for record in records if args.source == "logs" else records[-1:]:
                 show_result(record)
+                if args.source == "logs":
+                    print()
             return
         if sys.platform != "linux":
             parser.exit(1, "Canlı teşhis için Ubuntu'da çalıştır.\n")

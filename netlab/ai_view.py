@@ -5,9 +5,9 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 
 
+HISTORY = "ai-history.jsonl"
 FOUNDRY_KEYS = tuple("NETLAB_FOUNDRY_" + name for name in ("ENDPOINT", "DEPLOYMENT", "API_KEY", "TOKEN"))
 STATUS = {"healthy": "Sağlıklı", "fault_found": "Arıza bulundu", "inconclusive": "Kesin sonuç alınamadı"}
 FAULT = {"link_failure": "Bağlantı kopması", "packet_loss": "Paket kaybı", "high_delay": "Yüksek gecikme"}
@@ -34,57 +34,61 @@ def user_settings():
     return settings
 
 
-def saved_path():
+def saved_dir():
     base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-    return base / "cmp4503-netlab" / "latest-ai.json"
+    return base / "cmp4503-netlab"
 
 
-def read_record(path):
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return {}
-    except (OSError, ValueError) as error:
-        print(f"Teşhis kaydı okunamadı ({path}): {error}", file=sys.stderr)
-        return {}
-
-
-def manual_result(source, destination, result):
-    record = {"source": source, "destination": destination, "at": time.time(), "origin": "Elle başlatılan teşhis",
+def save_result(source, destination, origin, result, *paths):
+    record = {"source": source, "destination": destination, "at": time.time(), "origin": origin,
               "result": {key: result.get(key) for key in ("diagnosis", "model", "deployment", "error")}}
-    path = saved_path()
-    temporary = None
-    try:
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as stream:
-            temporary = Path(stream.name)
-            json.dump(record, stream, ensure_ascii=False)
-        temporary.replace(path)
-    except OSError as error:
-        print(f"Teşhis kaydedilemedi: {error}", file=sys.stderr)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+    for path in paths:
+        try:
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps(record) + "\n")
+        except OSError as error:
+            print(f"Teşhis kaydedilemedi ({path}): {error}", file=sys.stderr, flush=True)
     return record
 
 
-def latest_result(status_path):
-    saved = read_record(saved_path())
-    monitor = read_record(status_path)
-    events = [pair["event"] for pair in monitor.get("pairs", []) if pair.get("event")]
-    events.extend(monitor.get("closed_events", []))
-    records = [saved] if saved else []
-    for event in events:
-        if event.get("diagnosis"):
-            records.append({"source": event["source"], "destination": event["destination"],
-                            "at": event.get("diagnosed_at", event["opened_at"]), "origin": "Monitör olayı",
-                            "result": event["diagnosis"]})
-    if not records:
-        print("Henüz kayıtlı AI teşhisi yok. Yeni bir teşhis için: netlab ai h1 h5")
-        if monitor.get("agent_state") == "running":
-            print("Monitör şu anda bir olayı inceliyor.")
-        return None
-    return max(records, key=lambda record: record["at"])
+def read_lines(path):
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except FileNotFoundError:
+        return []
+    except OSError as error:
+        print(f"Teşhis kaydı okunamadı ({path}): {error}", file=sys.stderr)
+        return []
+    records = []
+    for line in lines:
+        try:
+            records.append(json.loads(line))
+        except ValueError:
+            print(f"{path} içinde bozuk bir kayıt atlandı.", file=sys.stderr)
+    return records
+
+
+def manual_result(source, destination, result):
+    return save_result(source, destination, "Elle başlatılan teşhis", result, saved_dir() / HISTORY)
+
+
+def all_results(status_path):
+    # latest-ai.json holds the single result saved by versions without a history.
+    paths = (saved_dir() / "latest-ai.json", saved_dir() / HISTORY, status_path.with_name(HISTORY))
+    records = sorted((record for path in paths for record in read_lines(path)), key=lambda record: record["at"])
+    if not status_path.exists():
+        print("Monitör çalışmıyor. Otomatik teşhisler şu anda gösterilemiyor.", file=sys.stderr)
+        return records
+    try:
+        agent = json.loads(status_path.read_text(encoding="utf-8")).get("agent_state")
+    except (OSError, ValueError):
+        return records
+    if agent == "unconfigured":
+        print("Uyarı: monitörde Foundry ayarı yok, otomatik teşhis kapalı.", file=sys.stderr)
+    elif agent == "running":
+        print("Monitör şu anda bir olayı inceliyor.", file=sys.stderr)
+    return records
 
 
 def show_result(record):

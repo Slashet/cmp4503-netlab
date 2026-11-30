@@ -7,6 +7,7 @@ PartOf=cmp4503.target
 Type=exec
 DynamicUser=yes
 RuntimeDirectory=cmp4503-monitor
+StateDirectory=cmp4503-monitor
 WorkingDirectory=/opt/cmp4503-netlab
 EnvironmentFile=-/etc/cmp4503-netlab/monitor.env
 ExecStart=/usr/bin/python3 -B -m netlab.monitor
