@@ -41,7 +41,10 @@ def measure_ping(source, destination, destination_ip, count):
             process.communicate()
             raise ValueError("Ping 6 saniyede tamamlanamadı.") from error
 
-    if process.returncode not in (0, 1) or errors.strip():
+    # ping exits without a summary when the source host's own link is down.
+    if process.returncode == 2 and errors.strip().endswith("Network is unreachable"):
+        output, errors = f"{count} packets transmitted, 0 received", ""
+    elif process.returncode not in (0, 1) or errors.strip():
         raise ValueError(f"Ping çalıştırılamadı: {errors.strip() or process.returncode}")
 
     return {
