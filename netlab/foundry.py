@@ -7,9 +7,10 @@ from urllib.parse import urlsplit
 
 
 class ProviderError(ValueError):
-    def __init__(self, message, *, requires_responses=False):
+    def __init__(self, message, *, requires_responses=False, transient=False):
         super().__init__(message)
         self.requires_responses = requires_responses
+        self.transient = transient
 
 
 class Foundry:
@@ -37,6 +38,17 @@ class Foundry:
         self.response_turns = {}
 
     def complete(self, messages, tools, timeout):
+        deadline = time.monotonic() + timeout
+        try:
+            return self.complete_once(messages, tools, timeout)
+        except ProviderError as error:
+            # Azure occasionally times out or answers 5xx; retry once within the diagnosis budget.
+            remaining = deadline - time.monotonic()
+            if not error.transient or remaining < 2:
+                raise
+            return self.complete_once(messages, tools, remaining)
+
+    def complete_once(self, messages, tools, timeout):
         started = time.monotonic()
         tool_choice = "required" if len(messages) == 2 else "auto"
         try:
@@ -115,12 +127,14 @@ class Foundry:
                                               and "function tools" in message and "/v1/responses" in message)
                     except (ValueError, AttributeError):
                         pass
-                raise ProviderError(f"Foundry HTTP {response.status}.", requires_responses=requires_responses)
+                raise ProviderError(f"Foundry HTTP {response.status}.", requires_responses=requires_responses,
+                                    transient=response.status >= 500)
             payload = response.read(128 * 1024 + 1)
             if len(payload) > 128 * 1024:
                 raise ProviderError("Foundry yanıt boyutu sınırı aşıldı.")
             return json.loads(payload)
         except (OSError, http.client.HTTPException) as error:
-            raise ProviderError(f"Foundry bağlantısı tamamlanamadı ({type(error).__name__}).") from error
+            raise ProviderError(f"Foundry bağlantısı tamamlanamadı ({type(error).__name__}).",
+                                transient=True) from error
         finally:
             connection.close()

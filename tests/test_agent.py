@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from netlab.agent import diagnose
+from netlab.agent import diagnose, run_tool
 
 
 class DiagnosisTests(unittest.TestCase):
@@ -49,3 +49,11 @@ class DiagnosisTests(unittest.TestCase):
 
         result = diagnose("h1", "h2", complete, measure)
         self.assertEqual(result["diagnosis"]["status"], "inconclusive")
+
+    def test_flow_measurements_return_newest_runs_first(self):
+        flows = [{"id": str(n), "source": "h1", "destination": "h3", "sent": 150, "received": 150,
+                  "loss_percent": 0, "status": "finished", "started_at": n, "ended_at": n + 1}
+                 for n in range(12)]
+        result = run_tool("get_flow_measurements", {"source": "h1", "destination": "h3"},
+                          lambda request: {"addresses": {"h1": "a", "h3": "b"}, "flows": flows})
+        self.assertEqual([flow["id"] for flow in result], [str(n) for n in range(11, 3, -1)])
