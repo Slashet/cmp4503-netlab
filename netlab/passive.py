@@ -125,6 +125,10 @@ class PassiveCapture:
                     length, _, _, address = key.fileobj.recvmsg_into([view], 0, socket.MSG_TRUNC)
                 except BlockingIOError:
                     break
+                except OSError as error:
+                    # A port going down reports ENETDOWN once; capture resumes when it comes back up.
+                    errors[key.data] = str(error)
+                    break
                 direction = "egress" if address[2] == socket.PACKET_OUTGOING else "ingress"
                 row = (key.data, direction, *packet_fields(view[:min(length, len(buffer))]))
                 if row not in frames and len(frames) >= MAX_ROWS:
