@@ -8,7 +8,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from .agent import link_label
-from .faults import AUDIT_PATH
+from .faults import AUDIT_PATH, autofix_enabled
 from .foundry import Foundry
 from .live import request_admin, request_measure
 from .monitor import STATUS_PATH
@@ -77,6 +77,9 @@ def topology_revision(snapshot):
 def run_experiment(args):
     import fcntl
 
+    if autofix_enabled():
+        raise ValueError("Otomatik çözüm açıkken deney koşulamaz; arızaları monitör geri alır. "
+                         "Önce: sudo netlab ai auto off")
     if not 1 <= args.repeats <= 10:
         raise ValueError("Tekrar sayısı 1–10 arasında olmalı.")
     if args.kind != "healthy" and args.link is None:

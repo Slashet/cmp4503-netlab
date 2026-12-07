@@ -156,6 +156,20 @@ Monitör paket kaybı, gecikme veya bağlantı kopması gördüğünde (varsayı
 
 Açık olayın ham ölçümlerini görmek için `netlab monitor status` çıktısında `pairs[].event.trigger` alanına bak.
 
+### Otomatik çözüm
+
+Açıkken monitör, bir teşhisten hemen sonra arızayı kendisi geri alır ve sonucu ping ile doğrular. Varsayılan olarak kapalıdır. Ayar `/etc/cmp4503-netlab/autofix` dosyasında tutulur, yeniden başlatmadan sonra da korunur.
+
+```bash
+sudo netlab ai auto on     # aç
+sudo netlab ai auto off    # kapat
+netlab ai auto             # durumu göster
+```
+
+Model komut yazmaz. Python yalnız doğrulanmış ve tek bir linki gösteren teşhiste çözüm seçer. Bağlantı kopmasında linkin iki ucu açılır. Kayıp veya gecikmede o linkteki lab `netem` kuralı kaldırılır. Bu işlemler ağı yalnız sağlıklı hâle döndürür, yanlış teşhis çalışan bir linki bozamaz. Teşhis yer belirtmezse veya birden fazla link gösterirse çözüm uygulanmaz. Sonuç `netlab ai` ve `netlab ai logs` çıktısında “Otomatik çözüm” satırında, işlem kaydı `faults.jsonl` içinde `remedied` olayı olarak görünür.
+
+Otomatik çözüm açıkken `netlab experiment run` çalışmaz, çünkü monitör deney arızalarını geri alıp sonuçları bozar.
+
 Canlı WSL kabul testinde monitör kopmadan 4,4 saniye sonra olayı açtı. GPT‑6.2 Astra teşhisi 20,5 saniyede tamamladı ve `s1-eth3 ↔ s2-eth3` linkini doğru buldu. Bu süreler o tek koşuda ölçüldü.
 
 ## Tekrarlı deney ve rapor

@@ -7,7 +7,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from uuid import uuid4
 
-from .faults import Faults
+from .faults import Faults, autofix_enabled
 from .interfaces import inspect_interfaces
 from .live_link import add_live_link
 from .live_host import add_live_host, attach_live_host, live_host_ips
@@ -196,9 +196,16 @@ def serve_topology(network, topology, topology_path, stop_requested):
                         pending[worker.submit(measure_ping, *args)] = connection
                         continue
                     if key.data == MEASURE_SOCKET:
-                        if action != "inspect":
+                        if action == "remedy":
+                            # shortcut: any local user may send this while autofix is on; it only
+                            # restores links, which autofix would do anyway. Add SO_PEERCRED if that changes.
+                            if not autofix_enabled():
+                                raise ValueError("Otomatik çözüm kapalı.")
+                            result = faults.remedy(request)
+                        elif action != "inspect":
                             raise ValueError("Ölçüm kanalında bu işleme izin verilmiyor.")
-                        result = inspection(network, capture, traffic, lab_id)
+                        else:
+                            result = inspection(network, capture, traffic, lab_id)
                     else:
                         topology, result = apply_admin_request(
                             network, topology, topology_path, request, faults, traffic, pending

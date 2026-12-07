@@ -11,6 +11,7 @@ HISTORY = "ai-history.jsonl"
 FOUNDRY_KEYS = tuple("NETLAB_FOUNDRY_" + name for name in ("ENDPOINT", "DEPLOYMENT", "API_KEY", "TOKEN"))
 STATUS = {"healthy": "Sağlıklı", "fault_found": "Arıza bulundu", "inconclusive": "Kesin sonuç alınamadı"}
 FAULT = {"link_failure": "Bağlantı kopması", "packet_loss": "Paket kaybı", "high_delay": "Yüksek gecikme"}
+REMEDY = {"link_up": "linkinin iki ucu açıldı", "netem_removed": "linkindeki kayıp/gecikme kuralı kaldırıldı"}
 
 
 def user_settings():
@@ -41,7 +42,7 @@ def saved_dir():
 
 def save_result(source, destination, origin, result, *paths):
     record = {"source": source, "destination": destination, "at": time.time(), "origin": origin,
-              "result": {key: result.get(key) for key in ("diagnosis", "model", "deployment", "error")}}
+              "result": {key: result.get(key) for key in ("diagnosis", "model", "deployment", "error", "remedy")}}
     for path in paths:
         try:
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -109,3 +110,11 @@ def show_result(record):
     print(diagnosis["explanation"])
     if diagnosis.get("next_check"):
         print("Sonraki kontrol:", diagnosis["next_check"])
+    remedy = result.get("remedy")
+    if remedy and remedy["applied"]:
+        check = remedy["verification"]
+        outcome = "sorun giderildi" if remedy["resolved"] else "sorun sürüyor"
+        print(f"Otomatik çözüm: {remedy['link']} {REMEDY[remedy['action']]}. "
+              f"Doğrulama: {check['received']}/{check['sent']} ping yanıtlandı, {outcome}.")
+    elif remedy:
+        print("Otomatik çözüm uygulanmadı:", remedy["reason"])

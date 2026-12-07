@@ -12,8 +12,10 @@ from uuid import uuid4
 
 from .agent import diagnose_with_foundry
 from .ai_view import HISTORY, save_result
+from .faults import autofix_enabled
 from .foundry import Foundry
 from .live import request_measure
+from .remedy import apply_remedy
 
 
 STATUS_PATH = Path("/run/cmp4503-monitor/status.json")
@@ -130,6 +132,14 @@ def history_paths():
     return [public, durable]
 
 
+def diagnose_and_fix(source, destination, trigger):
+    result = diagnose_with_foundry(source, destination, trigger)
+    if autofix_enabled():
+        result["remedy"] = apply_remedy(source, destination, result)
+        print(f"Otomatik çözüm {source} {destination}: {json.dumps(result['remedy'])}", flush=True)
+    return result
+
+
 def main():
     stop = Event()
 
@@ -171,7 +181,7 @@ def main():
                         candidate = pair.get("event")
                         if candidate and "diagnosis" not in candidate:
                             event = candidate
-                            task = worker.submit(diagnose_with_foundry, event["source"],
+                            task = worker.submit(diagnose_and_fix, event["source"],
                                                  event["destination"], event["trigger"])
                             break
             status["agent_state"] = "running" if task else ("ready" if configured else "unconfigured")

@@ -7,6 +7,7 @@ from pathlib import Path
 from .agent import diagnose_with_foundry
 from .ai_view import all_results, manual_result, show_result, user_settings
 from .display import show_topology
+from .faults import autofix_enabled, set_autofix
 from .live import fetch_live_topology, request_admin, request_measure
 from .monitor import STATUS_PATH
 from .validation import validate_topology
@@ -103,9 +104,10 @@ def main():
     diagnosis.add_argument("source")
     diagnosis.add_argument("destination")
     ai = commands.add_parser("ai", help="Son AI teşhisini gösterir. 'logs' tüm eski teşhisleri listeler. "
+                             "'auto on|off' otomatik çözümü açar veya kapatır. "
                              "İki host verilirse yeni teşhis çalıştırır.")
-    ai.add_argument("source", nargs="?", help="Kaynak host (örn. h1) veya logs.")
-    ai.add_argument("destination", nargs="?", help="Hedef host, örn. h5.")
+    ai.add_argument("source", nargs="?", help="Kaynak host (örn. h1), logs veya auto.")
+    ai.add_argument("destination", nargs="?", help="Hedef host (örn. h5) veya auto için on/off.")
 
     experiment = commands.add_parser("experiment", help="Tekrarlı deney ve değerlendirme.")
     trials = experiment.add_subparsers(dest="subcommand", required=True)
@@ -129,6 +131,15 @@ def main():
     args = parser.parse_args()
 
     if args.command == "ai":
+        if args.source == "auto":
+            if args.destination not in (None, "on", "off"):
+                ai.error("Kullanım: netlab ai auto [on|off]")
+            if args.destination:
+                if sys.platform != "linux" or os.geteuid() != 0:
+                    parser.exit(1, "Otomatik çözümü değiştirmek için sudo kullan.\n")
+                set_autofix(args.destination == "on")
+            print("Otomatik çözüm:", "açık" if autofix_enabled() else "kapalı")
+            return
         if args.source not in (None, "logs") and not args.destination:
             ai.error("Yeni teşhis için iki host ver. Örnek: netlab ai h1 h5")
         if not args.destination:

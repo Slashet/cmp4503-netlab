@@ -9,7 +9,10 @@ from .interfaces import interface_state, link_interfaces, run_on_node
 
 
 AUDIT_PATH = Path("/var/lib/cmp4503-netlab/operator/faults.jsonl")
+AUTOFIX_PATH = Path("/etc/cmp4503-netlab/autofix")
 HANDLE = "4245:"
+# Only restore-to-healthy actions exist, so a wrong diagnosis cannot break a working link.
+REMEDIES = {"link_failure": "down", "packet_loss": "netem", "high_delay": "netem"}
 
 
 def log_fault(event, record):
@@ -20,6 +23,18 @@ def log_fault(event, record):
         stream.write(json.dumps(data) + "\n")
         stream.flush()
         os.fsync(stream.fileno())
+
+
+def autofix_enabled():
+    try:
+        return AUTOFIX_PATH.read_text(encoding="utf-8").strip() == "on"
+    except OSError:
+        return False
+
+
+def set_autofix(enabled):
+    AUTOFIX_PATH.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    AUTOFIX_PATH.write_text("on\n" if enabled else "off\n", encoding="utf-8")
 
 
 def qdiscs(interface):
@@ -105,6 +120,23 @@ class Faults:
             self.restore(key, "rolled_back")
             raise
         return record
+
+    def remedy(self, request):
+        kind = REMEDIES.get(request.get("fault_type"))
+        if kind is None:
+            raise ValueError("Bu arıza türü için otomatik çözüm yok.")
+        left, right = link_interfaces(self.network, request.get("left"), request.get("right"))
+        key = tuple(sorted((left.name, right.name)))
+        entry = self.active.get(key)
+        # A registered fault is closed only when the diagnosed action actually undoes it.
+        if entry and (entry["record"]["kind"] == "down") == (kind == "down"):
+            self.restore(key, "remedied")
+        else:
+            for interface in (left, right):
+                remove_effect(interface, kind)
+            log_fault("remedied", {"left": left.name, "right": right.name, "kind": kind})
+        return {"action": "link_up" if kind == "down" else "netem_removed",
+                "left": left.name, "right": right.name}
 
     def restore(self, key, event):
         entry = self.active.get(key)
